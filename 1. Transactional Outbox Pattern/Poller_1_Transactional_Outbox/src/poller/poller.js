@@ -15,6 +15,7 @@ const POLL_INTERVAL = Number(process.env.POLL_INTERVAL);
       const client = await pool.connect();
       try 
       {
+            // Claim a batch in a transaction; SKIP LOCKED avoids waiting on rows held by another poller.
             await client.query("BEGIN");
             const res = await client.query(`
                 SELECT *
@@ -46,6 +47,7 @@ const POLL_INTERVAL = Number(process.env.POLL_INTERVAL);
                 );
             }
 
+            // Commit the PROCESSING status before publishing so Kafka sends do not hold the row locks.
             await client.query("COMMIT");
             client.release();
 
@@ -88,6 +90,7 @@ const POLL_INTERVAL = Number(process.env.POLL_INTERVAL);
     io.emit("processing",{timestamp: Date.now(),poller:"Poller_1_top",data:{id:event.id}})
     console.log(" Processing:", event.id);
 
+    // Simulate a publish failure using the failure rate stored with the outbox event.
     const random = Math.random();
 
     if (random < event.failureRate) 
@@ -123,6 +126,7 @@ const POLL_INTERVAL = Number(process.env.POLL_INTERVAL);
       io.emit("kafka-success", {timestamp: Date.now(),poller:"Poller_1_top",data:{id:event.id}});
       console.log("Event sent to Kafka:", event.id);
 
+      // Mark the event SENT only after the Kafka publish succeeds.
       await pool.query(`
         UPDATE "Outbox_Transactional_Outbox"
         SET status = 'SENT',
