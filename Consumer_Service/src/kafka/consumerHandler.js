@@ -4,6 +4,7 @@ import { EventsConsumed } from "../models/eventsConsumed.model.js";
 import { ProcessedEvent } from "../models/processedEvent.model.js";
 import { getIO } from "../socket/socket.js";
 
+// Debezium wraps the database row in the CDC envelope; poller topics carry the payload directly.
 const extractPayload = (topic, event) => {
   if (topic === "Orders_3___Transactional_Log_Tailing") {
     return event?.payload?.after;
@@ -42,6 +43,7 @@ const startConsumer = async () => {
           throw new Error("Unable to resolve order_id from consumed event");
         }
 
+        // Look up previously processed order IDs before storing this event.
         const alreadyProcessed = await ProcessedEvent.findOne({
           where: { order_id },
           transaction,
@@ -66,10 +68,12 @@ const startConsumer = async () => {
           { transaction }
         );
 
+        // Store the consumed event and its processed marker in the same database transaction.
         await ProcessedEvent.create({ order_id }, { transaction });
         await transaction.commit();
         transactionFinished = true;
 
+        // Emit the success notification after the database transaction commits.
         console.log(`Event Received From ${topic}`, payload);
         io.emit("consumer-event", { topic, payload, order_id, timestamp: Date.now() });
       } 
